@@ -4,14 +4,14 @@ import "./globals.css";
 
 const heebo = Heebo({
   subsets: ["hebrew", "latin"],
-  weight: ["400", "500", "600"],
   variable: "--font-heebo",
+  display: "swap",
 });
 
 const rubik = Rubik({
   subsets: ["hebrew", "latin"],
-  weight: ["600", "700", "800"],
   variable: "--font-rubik",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
