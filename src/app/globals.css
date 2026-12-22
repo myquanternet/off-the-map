@@ -181,14 +181,21 @@ h3,
   );
   border: 1px solid rgba(129, 140, 248, 0.35);
   box-shadow: 0 4px 0 #0a0f1d, 0 10px 20px rgba(0, 0, 0, 0.4);
-  transform: rotate(7deg) translateX(-10px);
+  position: relative;
+  z-index: 1;
+  transform: rotate(6deg);
+  margin: 0 -12px;
 }
 
 .fan-card.win {
-  background: rgba(16, 185, 129, 0.18);
+  position: relative;
+  z-index: 10;
+  padding: 8px 12px;
+  background: linear-gradient(to bottom right, #10332b, #0b1f22);
   border: 1px solid rgba(52, 211, 153, 0.6);
-  box-shadow: 0 4px 0 #064e3b, 0 10px 22px rgba(0, 0, 0, 0.4);
-  transform: rotate(-6deg) translateX(10px);
+  box-shadow: 0 4px 0 #064e3b, 0 10px 22px rgba(0, 0, 0, 0.55);
+  transform: rotate(-6deg);
+  margin: 0 -12px;
   color: var(--emerald-hi);
   font-size: 0.8rem;
   font-weight: 800;
@@ -437,7 +444,7 @@ textarea {
 
 input::placeholder,
 textarea::placeholder {
-  color: #64748b;
+  color: #94a3b8;
 }
 
 input:focus,
