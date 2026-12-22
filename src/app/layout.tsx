@@ -1,16 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Assistant, Frank_Ruhl_Libre } from "next/font/google";
+import { Heebo, Rubik } from "next/font/google";
 import "./globals.css";
 
-const assistant = Assistant({
+const heebo = Heebo({
   subsets: ["hebrew", "latin"],
-  variable: "--font-assistant",
+  weight: ["400", "500", "600"],
+  variable: "--font-heebo",
 });
 
-const frank = Frank_Ruhl_Libre({
+const rubik = Rubik({
   subsets: ["hebrew", "latin"],
-  weight: ["500", "700"],
-  variable: "--font-frank",
+  weight: ["600", "700", "800"],
+  variable: "--font-rubik",
 });
 
 export const metadata: Metadata = {
@@ -22,6 +23,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
+  themeColor: "#090D16",
 };
 
 export default function RootLayout({
@@ -31,7 +33,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="he" dir="rtl">
-      <body className={`${assistant.variable} ${frank.variable}`}>{children}</body>
+      <body className={`${heebo.variable} ${rubik.variable}`}>{children}</body>
     </html>
   );
 }

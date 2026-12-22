@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { POLL_MS, SCORE_CAP } from "@/lib/config";
 import { scoreBarPercent } from "@/lib/scoring";
 import { GamesMap } from "./GamesMap";
@@ -92,10 +92,31 @@ async function api(path: string, token?: string, init?: RequestInit) {
   return data;
 }
 
+function CompassSigil() {
+  return (
+    <svg className="sigil" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 2L15.2 8.8L22 12L15.2 15.2L12 22L8.8 15.2L2 12L8.8 8.8L12 2Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="2" fill="currentColor" />
+    </svg>
+  );
+}
+
+function extractDelta(pointsNote?: string): string | null {
+  if (!pointsNote) return null;
+  const m = pointsNote.match(/[+-]d+/);
+  return m ? m[0] : null;
+}
+
 export function GameApp() {
   const [player, setPlayer] = useState<Player | null>(null);
   const [name, setName] = useState("");
   const [tab, setTab] = useState<"table" | "map">("table");
+  const [drawer, setDrawer] = useState<"none" | "games" | "scores">("none");
   const [table, setTable] = useState<TableState | null>(null);
   const [mapData, setMapData] = useState<{ games: never[]; players: Player[] } | null>(null);
   const [gameId, setGameId] = useState<string | null>(null);
@@ -103,6 +124,7 @@ export function GameApp() {
   const [answer, setAnswer] = useState("");
   const [opening, setOpening] = useState("");
   const [result, setResult] = useState<ResultState | null>(null);
+  const [resultSeq, setResultSeq] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [howto, setHowto] = useState(true);
@@ -114,6 +136,8 @@ export function GameApp() {
   const [undoCardId, setUndoCardId] = useState<string | null>(null);
   const [whyOpen, setWhyOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [scoreBump, setScoreBump] = useState(false);
+  const prevScoreRef = useRef<number | null>(null);
 
   const token = player?.token;
 
@@ -183,11 +207,27 @@ export function GameApp() {
       .catch((err: Error) => setError(err.message));
   }, [tab, player?.token, table?.game?.version]);
 
+  useEffect(() => {
+    const score = table?.myScore;
+    if (typeof score !== "number") return;
+    if (prevScoreRef.current !== null && score > prevScoreRef.current) {
+      setScoreBump(true);
+      const t = window.setTimeout(() => setScoreBump(false), 260);
+      prevScoreRef.current = score;
+      return () => window.clearTimeout(t);
+    }
+    prevScoreRef.current = score;
+  }, [table?.myScore]);
+
   const playersById = useMemo(() => {
     const map = new Map<string, Player>();
     for (const item of table?.players ?? []) map.set(item.id, item);
     return map;
   }, [table?.players]);
+
+  const sortedScores = useMemo(() => {
+    return [...(table?.scores ?? [])].sort((a, b) => b.points - a.points);
+  }, [table?.scores]);
 
   async function register() {
     setBusy(true);
@@ -219,6 +259,7 @@ export function GameApp() {
       setQuestionId(created.questionId);
       setOpening("");
       setResult(null);
+      setDrawer("none");
     } catch (err) {
       setError(err instanceof Error ? err.message : "שגיאה");
     } finally {
@@ -241,6 +282,7 @@ export function GameApp() {
         }),
       })) as ResultState;
       setResult(data);
+      setResultSeq((n) => n + 1);
       setUseJoker(false);
       if (!data.keepText) {
         setAnswer("");
@@ -272,6 +314,7 @@ export function GameApp() {
         body: JSON.stringify({ questionId: table.question.id, answer }),
       })) as ResultState;
       setResult(data);
+      setResultSeq((n) => n + 1);
       if (data.nextQuestionId) setQuestionId(data.nextQuestionId);
       await loadTable();
     } catch (err) {
@@ -295,6 +338,7 @@ export function GameApp() {
         title: data.title || "קלף מהחפיסה",
         justification: data.justification || "עברת לשאלה שהקלף פתח.",
       });
+      setResultSeq((n) => n + 1);
       await loadTable();
     } catch (err) {
       setError(err instanceof Error ? err.message : "שגיאה");
@@ -346,22 +390,36 @@ export function GameApp() {
 
   if (!player) {
     return (
-      <main className="app">
-        <header>
+      <main className="app entry-shell">
+        <header className="entry-hero">
+          <div className="fan-cards" aria-hidden="true">
+            <div className="fan-card back">
+              <CompassSigil />
+            </div>
+            <div className="fan-card win">
+              <span>יצאת מהמפה!</span>
+              <span className="delta-pill" dir="ltr">
+                +1
+              </span>
+            </div>
+          </div>
           <h1 className="brand">מחוץ למפה</h1>
-          <p className="lede">משחק חשיבה בקלפים. מנצחים כשעונים תשובה שהבינה לא צפתה.</p>
+          <p className="lede">משחק חשיבה בקלפים — ענו תשובה שהבינה לא צפתה.</p>
         </header>
         <section className="onboard stack">
-          <h2>איך קוראים לך?</h2>
-          <p className="muted">השם נשמר בדפדפן, והמשחקים משותפים לכל מי שפותח את האפליקציה.</p>
+          <h2>הכניסה לשולחן</h2>
+          <p className="muted">השם נשמר בדפדפן, והמשחקים משותפים לכל השחקנים.</p>
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !busy) register();
+            }}
             placeholder="שם השחקן"
             maxLength={40}
           />
           <button className="btn" type="button" onClick={register} disabled={busy}>
-            להיכנס לשולחן
+            התחל משחק
           </button>
           {error ? <p className="error">{error}</p> : null}
         </section>
@@ -370,27 +428,152 @@ export function GameApp() {
   }
 
   const showHowto = howto && !table?.hasPlayed;
-  const rejected = table?.lastAttempt && table.lastAttempt.outcome !== "off_map" && table.lastAttempt.outcome !== "need_more";
+  const rejected =
+    table?.lastAttempt &&
+    table.lastAttempt.outcome !== "off_map" &&
+    table.lastAttempt.outcome !== "need_more";
+  const revealedPreds = (table?.predictions ?? []).filter((prediction) => !prediction.faceDown);
+  const facedownPreds = (table?.predictions ?? []).filter((prediction) => prediction.faceDown);
+  const totalSlots = table?.predictions.length || 10;
+  const revealedCount = revealedPreds.length;
+
+  const isWinResult =
+    result?.outcome === "off_map" || Boolean(result?.title && result.title.includes("יצאת מהמפה"));
+  const isHitResult =
+    result?.outcome === "predicted" ||
+    result?.outcome === "already_played" ||
+    result?.outcome === "too_far" ||
+    Boolean(result?.matchedPredictionId);
+  const resultDelta = extractDelta(result?.pointsNote);
 
   return (
     <main className="app">
-      <header className="stack">
-        <h1 className="brand">מחוץ למפה</h1>
-        <p className="lede">משחק חשיבה בקלפים. מנצחים כשעונים תשובה שהבינה לא צפתה.</p>
-        <div className="tabs">
-          <button className={`tab ${tab === "table" ? "active" : ""}`} type="button" onClick={() => setTab("table")}>
-            שולחן
+      {/* Slim sticky top HUD */}
+      <nav className="hud" aria-label="סרגל משחק">
+        <div className="hud-group">
+          <button
+            type="button"
+            className={`hud-pill hud-score tabular-nums ${scoreBump ? "bump" : ""}`}
+            onClick={() => setDrawer((d) => (d === "scores" ? "none" : "scores"))}
+            title="נקודות ודירוג"
+          >
+            <span>★</span>
+            <span>{table?.myScore ?? 0}</span>
           </button>
-          <button className={`tab ${tab === "map" ? "active" : ""}`} type="button" onClick={() => setTab("map")}>
-            מפת המשחקים
+          <div className="hud-pill tabular-nums" title="קלפים גלויים במפה">
+            <span>
+              {revealedCount}/{totalSlots}
+            </span>
+            <span className="hud-segbar" aria-hidden="true">
+              {Array.from({ length: totalSlots }).map((_, idx) => (
+                <span key={idx} className={`hud-seg ${idx < revealedCount ? "on" : ""}`} />
+              ))}
+            </span>
+          </div>
+        </div>
+        <div className="hud-group">
+          <button
+            type="button"
+            className={`hud-btn ${drawer === "games" ? "active" : ""}`}
+            onClick={() => {
+              setTab("table");
+              setDrawer((d) => (d === "games" ? "none" : "games"));
+            }}
+          >
+            משחקים
+          </button>
+          <button
+            type="button"
+            className={`hud-btn ${tab === "map" ? "active" : ""}`}
+            onClick={() => {
+              setDrawer("none");
+              setTab((t) => (t === "map" ? "table" : "map"));
+            }}
+          >
+            {tab === "map" ? "שולחן" : "מפה"}
+          </button>
+          <button
+            type="button"
+            className={`hud-btn ${drawer === "scores" ? "active" : ""}`}
+            onClick={() => setDrawer((d) => (d === "scores" ? "none" : "scores"))}
+          >
+            דירוג
           </button>
         </div>
-      </header>
+      </nav>
 
       {table?.demoMode ? (
         <p className="demo-banner">מצב הדגמה: הבינה המקומית פועלת עד שיוגדר מפתח OpenAI.</p>
       ) : null}
       {error ? <p className="error">{error}</p> : null}
+
+      {/* Games selector drawer */}
+      {drawer === "games" ? (
+        <section className="panel stack">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h2>בחירת משחק</h2>
+            <button className="link-btn" type="button" onClick={() => setDrawer("none")}>
+              סגור
+            </button>
+          </div>
+          <div className="stack">
+            {(table?.games ?? []).map((game) => (
+              <button
+                key={game.id}
+                className={`btn small ${table?.game?.id === game.id ? "" : "secondary"}`}
+                type="button"
+                onClick={() => {
+                  setGameId(game.id);
+                  setQuestionId(null);
+                  setResult(null);
+                  setDrawer("none");
+                }}
+              >
+                {game.openingQuestion}
+              </button>
+            ))}
+          </div>
+          <textarea
+            value={opening}
+            onChange={(event) => setOpening(event.target.value)}
+            placeholder="שאלה פותחת חדשה"
+          />
+          <button className="btn gold" type="button" onClick={startGame} disabled={busy}>
+            לחלק קלפים
+          </button>
+        </section>
+      ) : null}
+
+      {/* Leaderboard drawer */}
+      {drawer === "scores" && table ? (
+        <section className="scores">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h2>דירוג שחקנים</h2>
+            <button className="link-btn" type="button" onClick={() => setDrawer("none")}>
+              סגור
+            </button>
+          </div>
+          <div className="leader-list">
+            {sortedScores.map((row, idx) => {
+              const rank = idx + 1;
+              const isMe = row.playerId === player.id;
+              return (
+                <div className={`leader-row ${isMe ? "me" : ""}`} key={row.playerId}>
+                  <span className={`rank-pill ${rank <= 3 ? `r${rank}` : ""}`}>{rank}</span>
+                  <span>
+                    {row.player?.name ?? "שחקן"}
+                    {isMe ? " (אתם)" : ""}
+                  </span>
+                  <strong className="score-num tabular-nums">{row.points}</strong>
+                  <div className="bar">
+                    <span style={{ width: `${scoreBarPercent(row.points)}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {tab === "map" && mapData ? (
         <GamesMap
@@ -414,68 +597,24 @@ export function GameApp() {
                 <li>כותבים תשובה אחת. רק תשובה שלא הייתה ברשימה פותחת ענף.</li>
                 <li>אפשר לנסות שוב, לחלוק על הבינה, או לקחת קלף מהחפיסה.</li>
               </ol>
-              <p>דוגמה: אם הבינה צפתה ״לחזק את החינוך״, תשובה על סקרנות כערך עצמאי יכולה לצאת מהמפה.</p>
               <button
-                className="btn"
+                className="btn small"
                 type="button"
                 onClick={() => {
                   localStorage.setItem(HOWTO_KEY, "1");
                   setHowto(false);
                 }}
               >
-                הבנתי
+                הבנתי, בואו נשחק
               </button>
-            </section>
-          ) : null}
-
-          <section className="panel stack">
-            <h2>בחירת משחק</h2>
-            <div className="stack">
-              {(table?.games ?? []).map((game) => (
-                <button
-                  key={game.id}
-                  className={`btn ${table?.game?.id === game.id ? "" : "secondary"}`}
-                  type="button"
-                  onClick={() => {
-                    setGameId(game.id);
-                    setQuestionId(null);
-                    setResult(null);
-                  }}
-                >
-                  {game.openingQuestion}
-                </button>
-              ))}
-            </div>
-            <textarea
-              value={opening}
-              onChange={(event) => setOpening(event.target.value)}
-              placeholder="שאלה פותחת חדשה"
-            />
-            <button className="btn gold" type="button" onClick={startGame} disabled={busy}>
-              לחלק קלפים
-            </button>
-          </section>
-
-          {table?.showScores ? (
-            <section className="scores">
-              <h2>נקודות</h2>
-              {table.scores.map((row) => (
-                <div className="score-row" key={row.playerId}>
-                  <span>{row.player?.name ?? "שחקן"}</span>
-                  <strong>{row.points}</strong>
-                  <div className="bar">
-                    <span style={{ width: `${scoreBarPercent(row.points)}%` }} />
-                  </div>
-                </div>
-              ))}
             </section>
           ) : null}
 
           {table ? (
             <>
-              <section className="stack">
-                <h2 style={{ color: "#fff8e8" }}>המסלול</h2>
-                <div className="path">
+              {/* Compact breadcrumb path */}
+              {table.path.length > 0 ? (
+                <div className="path" aria-label="מסלול הענף">
                   <button
                     className="chip"
                     type="button"
@@ -497,62 +636,81 @@ export function GameApp() {
                     </button>
                   ))}
                 </div>
-              </section>
+              ) : null}
 
+              {/* Compact parent card if branching */}
               {table.parentCard ? (
-                <section className="card played-outside stack">
-                  <h2>הקלף ששוחק</h2>
-                  <p className="muted">{playersById.get(table.parentCard.playerId)?.name}</p>
-                  <p>{table.parentCard.text}</p>
-                  <button className="btn secondary" type="button" onClick={() => setWhyOpen((value) => !value)}>
-                    למה הקלף הזה התקבל?
-                  </button>
+                <section className="parent-mini">
+                  <div className="parent-mini-head">
+                    <span>הקלף שפתח את השאלה · {playersById.get(table.parentCard.playerId)?.name}</span>
+                    <button className="link-btn" type="button" onClick={() => setWhyOpen((v) => !v)}>
+                      {whyOpen ? "הסתר" : "למה התקבל?"}
+                    </button>
+                  </div>
+                  <div>{table.parentCard.text}</div>
                   {whyOpen ? (
-                    <div className="stack">
-                      <p>{table.parentCard.justification}</p>
-                      <p className="muted">השאלה: {table.questions.find((item) => item.id === table.parentCard?.questionId)?.text}</p>
+                    <div className="stack" style={{ paddingTop: 4 }}>
+                      <p className="muted">{table.parentCard.justification}</p>
+                      <p className="muted">
+                        השאלה הקודמת:{" "}
+                        {table.questions.find((item) => item.id === table.parentCard?.questionId)?.text}
+                      </p>
                     </div>
                   ) : null}
                 </section>
               ) : null}
 
-              <section className="card question-card" id="current-question">
-                <p className="muted">קלף השאלה</p>
+              {/* Hero Active Question Card */}
+              <section className="question-card" id="current-question">
+                <div className="question-kicker">
+                  <span>קלף השאלה</span>
+                  <span>{table.game?.openingQuestion === table.question.text ? "פתיחה" : "ענף פעיל"}</span>
+                </div>
                 <p className="question-text">{table.question.text}</p>
               </section>
 
-              <section className="map-frame">
-                <h2>המפה של הבינה</h2>
-                <div className="pred-grid">
-                  {table.predictions
-                    .filter((prediction) => !prediction.faceDown)
-                    .map((prediction) => (
-                      <button
-                        key={prediction.id}
-                        type="button"
-                        className={`pred ${prediction.takenCardId ? "taken" : ""} ${
-                          result?.matchedPredictionId === prediction.id ? "hit" : ""
-                        }`}
-                        onClick={() => setConfirmDeck(prediction)}
-                      >
-                        {prediction.text}
-                        {prediction.takenCardId ? " · כבר נלקח" : ""}
-                      </button>
-                    ))}
+              {/* Recessed AI 10-Card Map Tray */}
+              <section className="map-tray">
+                <div className="tray-header">
+                  <span className="tray-title">
+                    <span className="pulse-dot" aria-hidden="true" />
+                    המפה של הבינה
+                  </span>
+                  <span className="tray-count tabular-nums">
+                    {revealedCount}/{totalSlots}
+                  </span>
                 </div>
-                <div className="facedown-row">
-                  {table.predictions
-                    .filter((prediction) => prediction.faceDown)
-                    .map((prediction) => (
+                <div className="pred-grid" key={table.question.id}>
+                  {revealedPreds.map((prediction, index) => (
+                    <button
+                      key={prediction.id}
+                      type="button"
+                      style={{ ["--stagger" as string]: index }}
+                      className={`pred ${prediction.takenCardId ? "taken" : ""} ${
+                        result?.matchedPredictionId === prediction.id ? "hit" : ""
+                      }`}
+                      onClick={() => setConfirmDeck(prediction)}
+                    >
+                      {prediction.text}
+                      {prediction.takenCardId ? <span className="pred-badge">· נלקח</span> : null}
+                    </button>
+                  ))}
+                </div>
+                {facedownPreds.length > 0 ? (
+                  <div className="facedown-row">
+                    {facedownPreds.map((prediction) => (
                       <button
                         key={prediction.id}
                         type="button"
                         className="facedown"
                         onClick={() => setConfirmDeck(prediction)}
-                        aria-label="קלף הפוך"
-                      />
+                        aria-label="קלף הפוך בחפיסה"
+                      >
+                        <CompassSigil />
+                      </button>
                     ))}
-                </div>
+                  </div>
+                ) : null}
               </section>
 
               {confirmDeck ? (
@@ -563,63 +721,114 @@ export function GameApp() {
                       : "לקחת את הקלף מהחפיסה במחיר נקודה אחת?"}
                   </p>
                   <div className="row">
-                    <button className="btn" type="button" onClick={() => takeDeck(confirmDeck)} disabled={busy}>
+                    <button className="btn small" type="button" onClick={() => takeDeck(confirmDeck)} disabled={busy}>
                       לאשר
                     </button>
-                    <button className="btn secondary" type="button" onClick={() => setConfirmDeck(null)}>
+                    <button className="btn secondary small" type="button" onClick={() => setConfirmDeck(null)}>
                       לבטל
                     </button>
                   </div>
                 </section>
               ) : null}
 
+              {/* Inline Win / Hit Result Banner */}
               {result ? (
-                <section className="result stack">
-                  <h2>{result.title}</h2>
-                  <p>{result.justification}</p>
-                  {result.clarify ? <p>{result.clarify}</p> : null}
-                  {result.pointsNote ? <p>{result.pointsNote}</p> : null}
+                <section
+                  key={resultSeq}
+                  className={`result-banner ${isWinResult ? "win" : isHitResult ? "hit" : ""}`}
+                >
+                  {isWinResult ? (
+                    <div className="burst" aria-hidden="true">
+                      {Array.from({ length: 12 }).map((_, i) => (
+                        <i key={i} />
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="result-head">
+                    <h2 className="result-title">{result.title}</h2>
+                    {resultDelta ? (
+                      <span className="delta-pill" dir="ltr">
+                        {resultDelta}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p style={{ fontSize: "0.92rem", lineHeight: 1.45 }}>{result.justification}</p>
+                  {result.clarify ? <p className="muted">{result.clarify}</p> : null}
+                  {result.pointsNote && !resultDelta ? <p className="muted">{result.pointsNote}</p> : null}
                 </section>
               ) : null}
 
-              <section className="card played-outside stack">
-                <h2>התשובה שלך</h2>
-                <p className="muted">השאלה: {table.question.text}</p>
+              {/* Bottom Answer Dock */}
+              <section className={`answer-dock ${useJoker ? "joker-active" : ""}`}>
+                <div className="dock-head">
+                  <h2>התשובה שלך</h2>
+                  {table.jokerEligible && table.jokerPreview ? (
+                    <button
+                      type="button"
+                      className={`joker-chip ${useJoker ? "on" : ""}`}
+                      onClick={() => setUseJoker((v) => !v)}
+                    >
+                      <span>★</span>
+                      <span>ג׳וקר</span>
+                    </button>
+                  ) : null}
+                </div>
+                <p className="dock-q">השאלה: {table.question.text}</p>
+                {table.jokerEligible && table.jokerPreview && useJoker ? (
+                  <p className="muted tabular-nums">
+                    עכשיו {table.jokerPreview.current} · הצלחה {table.jokerPreview.success} · כישלון{" "}
+                    {table.jokerPreview.fail}
+                  </p>
+                ) : null}
                 <textarea
                   value={answer}
                   onChange={(event) => setAnswer(event.target.value)}
                   placeholder="כתבו תשובה שהבינה לא צפתה"
                 />
-                {table.jokerEligible && table.jokerPreview ? (
-                  <div className="stack">
-                    <label className="row">
-                      <input
-                        type="checkbox"
-                        checked={useJoker}
-                        onChange={(event) => setUseJoker(event.target.checked)}
-                      />
-                      לשחק ג׳וקר
-                    </label>
-                    <p className="muted">
-                      עכשיו {table.jokerPreview.current} · אחרי הצלחה {table.jokerPreview.success} · אחרי כישלון{" "}
-                      {table.jokerPreview.fail}
-                    </p>
-                  </div>
-                ) : null}
                 <button className="btn" type="button" onClick={play} disabled={busy}>
-                  לשחק את הקלף
+                  {busy ? "בודק מול המפה…" : "לשחק את הקלף"}
                 </button>
                 {rejected ? (
                   <div className="row">
-                    <button className="btn secondary" type="button" onClick={() => setAnswer(table.lastAttempt?.text ?? "")}>
+                    <button
+                      className="btn secondary small"
+                      type="button"
+                      onClick={() => setAnswer(table.lastAttempt?.text ?? "")}
+                    >
                       לנסות שוב
                     </button>
-                    <button className="btn gold" type="button" onClick={dispute} disabled={busy}>
-                      לחלוק על הבינה ולפתוח את הענף
+                    <button className="btn gold small" type="button" onClick={dispute} disabled={busy}>
+                      לחלוק על הבינה ולפתוח ענף
                     </button>
                   </div>
                 ) : null}
               </section>
+
+              {/* Inline Leaderboard when showScores */}
+              {table.showScores && drawer !== "scores" ? (
+                <section className="scores">
+                  <h2>דירוג שחקנים</h2>
+                  <div className="leader-list">
+                    {sortedScores.map((row, idx) => {
+                      const rank = idx + 1;
+                      const isMe = row.playerId === player.id;
+                      return (
+                        <div className={`leader-row ${isMe ? "me" : ""}`} key={row.playerId}>
+                          <span className={`rank-pill ${rank <= 3 ? `r${rank}` : ""}`}>{rank}</span>
+                          <span>
+                            {row.player?.name ?? "שחקן"}
+                            {isMe ? " (אתם)" : ""}
+                          </span>
+                          <strong className="score-num tabular-nums">{row.points}</strong>
+                          <div className="bar">
+                            <span style={{ width: `${scoreBarPercent(row.points)}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
 
               {table.canInvite || table.invite ? (
                 <section className="invite stack">
@@ -627,14 +836,14 @@ export function GameApp() {
                   {table.invite ? (
                     <>
                       <p className="muted">יש הזמנה פתוחה לשאלה הזאת.</p>
-                      <button className="btn" type="button" onClick={copyInvite}>
+                      <button className="btn small" type="button" onClick={copyInvite}>
                         להעתיק את טקסט ההזמנה
                       </button>
                       {inviteText ? <textarea readOnly value={inviteText} /> : null}
                       {inviteUrl ? <p className="muted">{inviteUrl}</p> : null}
                       {table.invite.inviterId === player.id ? (
                         <button
-                          className="btn danger"
+                          className="btn danger small"
                           type="button"
                           onClick={async () => {
                             if (!token) return;
@@ -650,7 +859,7 @@ export function GameApp() {
                       ) : null}
                     </>
                   ) : (
-                    <button className="btn" type="button" onClick={makeInvite} disabled={busy}>
+                    <button className="btn small" type="button" onClick={makeInvite} disabled={busy}>
                       להזמין שחקן
                     </button>
                   )}
@@ -667,7 +876,9 @@ export function GameApp() {
                       type="button"
                       onClick={() => card.opensQuestionId && setQuestionId(card.opensQuestionId)}
                     >
-                      <strong>{playersById.get(card.playerId)?.name}</strong>
+                      <strong style={{ fontSize: "0.84rem", color: "var(--emerald-hi)" }}>
+                        {playersById.get(card.playerId)?.name}
+                      </strong>
                       <div>{card.text}</div>
                     </button>
                   ))}
@@ -678,7 +889,7 @@ export function GameApp() {
               {table.myScore >= SCORE_CAP ? (
                 <section className="panel stack">
                   <h2>תיבת 10 הנקודות</h2>
-                  <p>מכאן רק הזמנה של שחקן חדש מוסיפה נקודות.</p>
+                  <p className="muted">מכאן רק הזמנה של שחקן חדש מוסיפה נקודות.</p>
                   <button className="btn gold" type="button" onClick={makeInvite} disabled={!table.canInvite || busy}>
                     להזמין שחקן חדש
                   </button>
@@ -686,8 +897,8 @@ export function GameApp() {
               ) : null}
 
               <section className="more stack">
-                <button className="btn secondary" type="button" onClick={() => setMoreOpen((value) => !value)}>
-                  עוד: הענפים והחוקים
+                <button className="btn secondary small" type="button" onClick={() => setMoreOpen((value) => !value)}>
+                  {moreOpen ? "הסתר ענפים וחוקים" : "עוד: הענפים והחוקים"}
                 </button>
                 {moreOpen ? (
                   <>
@@ -699,7 +910,7 @@ export function GameApp() {
                         <p className="muted">{card.justification}</p>
                         {card.playerId === player.id && card.source !== "deck" ? (
                           <button
-                            className="btn secondary"
+                            className="btn secondary small"
                             type="button"
                             onClick={async () => {
                               if (!token) return;
@@ -722,7 +933,7 @@ export function GameApp() {
                     ))}
                     {undoCardId ? (
                       <button
-                        className="btn gold"
+                        className="btn gold small"
                         type="button"
                         onClick={async () => {
                           if (!token) return;
@@ -749,7 +960,7 @@ export function GameApp() {
                       <>
                         <h3>תשובות שנדחו</h3>
                         {table.rejected.map((item, index) => (
-                          <p key={`${item.text}-${index}`}>
+                          <p className="muted" key={`${item.text}-${index}`}>
                             {item.text} · {item.justification}
                           </p>
                         ))}

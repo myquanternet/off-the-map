@@ -51,19 +51,26 @@ export function GamesMap({
 
   return (
     <section className="map-board">
-      <div className="legend">
-        <span>
-          <i className="swatch q" /> שאלה
-        </span>
-        <span>★ ג׳וקר</span>
-        <span>
-          <i className="swatch deck" /> קלף מהחפיסה
-        </span>
-        <span>
-          <i className="swatch invite" /> הזמנה פתוחה
-        </span>
-      </div>
       <div className="panel stack">
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <h2>מפת המשחקים</h2>
+          <span className="tray-count tabular-nums">
+            {step}/{events.length}
+          </span>
+        </div>
+        <div className="legend">
+          <span>
+            <i className="swatch q" /> שאלה
+          </span>
+          <span style={{ color: "var(--emerald-hi)" }}>● יציאה מהמפה</span>
+          <span style={{ color: "var(--gold-hi)" }}>★ ג׳וקר</span>
+          <span>
+            <i className="swatch deck" /> מהחפיסה
+          </span>
+          <span>
+            <i className="swatch invite" /> הזמנה פתוחה
+          </span>
+        </div>
         <label className="muted">צמיחת העץ קלף אחר קלף</label>
         <input
           type="range"
@@ -73,27 +80,33 @@ export function GamesMap({
           onChange={(event) => setStep(Number(event.target.value))}
         />
         <div className="row">
-          <button className="btn secondary" type="button" onClick={() => setStep(0)}>
+          <button className="btn secondary small" type="button" onClick={() => setStep(0)}>
             מההתחלה
           </button>
           <button
-            className="btn"
+            className="btn small"
             type="button"
             onClick={() => setStep((value) => Math.min(events.length, value + 1))}
           >
             הקלף הבא
           </button>
+          <button className="btn secondary small" type="button" onClick={() => setStep(events.length)}>
+            הכול
+          </button>
         </div>
       </div>
+
       {games.map((game) => (
         <article key={game.id} className="panel stack">
           <h2>{game.openingQuestion}</h2>
-          <Tree
-            game={game}
-            players={players}
-            visible={visible}
-            onOpen={onOpen}
-          />
+          <div className="timeline-rail">
+            <Tree
+              game={game}
+              players={players}
+              visible={visible}
+              onOpen={onOpen}
+            />
+          </div>
         </article>
       ))}
     </section>
@@ -144,41 +157,50 @@ function QuestionNode({
   );
   return (
     <div className="stack">
-      <button
-        type="button"
-        className="tree-card"
-        onClick={() => onOpen(game.id, question.id)}
-        style={{
-          borderRightColor: "#c62828",
-          outline: inviteOpen ? "2px dashed #c9a227" : undefined,
-        }}
-      >
-        <strong>■ {question.text}</strong>
-      </button>
+      <div className="timeline-item">
+        <span className="timeline-dot" />
+        <button
+          type="button"
+          className="tree-card"
+          onClick={() => onOpen(game.id, question.id)}
+          style={{
+            borderRightColor: "#6366f1",
+            outline: inviteOpen ? "1px dashed #34d399" : undefined,
+          }}
+        >
+          <span className="muted" style={{ fontSize: "0.75rem" }}>
+            שאלה {inviteOpen ? "· הזמנה פתוחה" : ""}
+          </span>
+          <strong>{question.text}</strong>
+        </button>
+      </div>
       {cards.map((card) => {
         if (!visible.has(card.id)) return null;
         const player = players.find((item) => item.id === card.playerId);
         const child = game.questions.find((item) => item.id === card.opensQuestionId);
+        const isDeck = card.source === "deck";
         return (
-          <div key={card.id} style={{ paddingRight: 14 }}>
-            <div
-              className="tree-card"
-              style={{ borderRightColor: player?.color ?? "#c62828" }}
-            >
-              <div className="row">
-                <span
-                  className="swatch"
-                  style={{
-                    background: card.source === "deck" ? "transparent" : player?.color,
-                    border: card.source === "deck" ? `2px solid ${player?.color}` : undefined,
-                    borderRadius: "50%",
-                  }}
-                />
-                <strong>{player?.name ?? "שחקן"}</strong>
-                {card.usedJoker ? <span>★</span> : null}
-                {card.source === "deck" ? <span>קלף מהחפיסה</span> : null}
+          <div key={card.id} className="timeline-rail" style={{ marginRight: 6 }}>
+            <div className="timeline-item">
+              <span className={`timeline-dot ${isDeck ? "deck" : "win"}`} />
+              <div
+                className="tree-card"
+                style={{ borderRightColor: isDeck ? "#f59e0b" : "#10b981" }}
+              >
+                <div className="row" style={{ fontSize: "0.8rem" }}>
+                  <span
+                    className="swatch"
+                    style={{
+                      background: isDeck ? "transparent" : player?.color ?? "#34d399",
+                      border: isDeck ? `2px solid ${player?.color ?? "#f59e0b"}` : undefined,
+                    }}
+                  />
+                  <strong>{player?.name ?? "שחקן"}</strong>
+                  {card.usedJoker ? <span style={{ color: "var(--gold-hi)" }}>★ ג׳וקר</span> : null}
+                  {isDeck ? <span className="muted">· מהחפיסה</span> : null}
+                </div>
+                <div style={{ fontSize: "0.92rem" }}>{card.text}</div>
               </div>
-              <div>{card.text}</div>
             </div>
             {child ? (
               <QuestionNode
